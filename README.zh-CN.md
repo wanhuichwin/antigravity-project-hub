@@ -44,31 +44,46 @@
 
 ### 方式一：安装为 Antigravity 内置插件（推荐）
 
-环境要求：macOS / Linux、Python 3.10+、Node.js 18+（仅从源码重新构建前端时需要）。
+环境要求：macOS / Linux / Windows 10/11、Python 3.10+、Node.js 18+（仅从源码重新构建前端时需要）。
 
+#### macOS / Linux
 ```bash
 git clone https://github.com/wanhuichwin/antigravity-project-hub.git
 cd antigravity-project-hub
 ./install-plugin.sh --build
 ```
 
+#### Windows（PowerShell / 双击 `.bat`）
+```powershell
+git clone https://github.com/wanhuichwin/antigravity-project-hub.git
+cd antigravity-project-hub
+# 方式 A：PowerShell 运行（如需从源码重新构建前端，追加 -Build 参数）
+.\install-plugin.ps1
+# 方式 B：直接双击 install-plugin.bat（或在 CMD 运行）
+install-plugin.bat
+```
+
 安装脚本会自动：
-1. 构建单文件 MCP App 前端包 `plugin/assets/app.html`；
-2. 将插件文件部署到 `~/.gemini/config/plugins/project-hub/`；
+1. 使用预构建的单文件前端包 `plugin/assets/app.html`（传入 `--build` / `-Build` 时从源码重新构建）；
+2. 将插件文件部署到 `~/.gemini/config/plugins/project-hub/`（Windows 为 `%USERPROFILE%\.gemini\config\plugins\project-hub\`）；
 3. 创建独立 Python 虚拟环境并安装 `mcp>=2.0.0`；
 4. 生成指向该虚拟环境的 `mcp_config.json`。
 
 安装完成后：
-1. 在 Antigravity 的 **Plugins Manager** 中启用 **`Project Hub / 项目会话管理 (project-hub)`**；
+1. 在 Antigravity 的 **Plugins Manager** 中启用 **`Project Hub · 项目会话管理 (project-hub)`**；
 2. 在任意 Antigravity 对话中发送 `/projects 同步连接`（自动写入本机连接凭据并刷新 MCP 服务）；
-3. 点击左侧栏新增的 **「项目」** 入口即可使用（如更新插件后界面未刷新，按 `⌘R` 重载窗口）。
+3. 点击左侧栏新增的 **「项目」** 入口即可使用（如更新插件后界面未刷新，按 `⌘R` / `Ctrl+R` 重载窗口）。
 
 > **提示**：Antigravity 每次重启后会刷新本地连接端口和 CSRF Token；如左下角提示离线，在任意对话发送 `/projects 同步连接` 即可自动恢复实时连接。
 
 ### 方式二：运行独立本地 Web UI（可选）
 
 ```bash
+# macOS / Linux
 ./start.sh
+
+# Windows（PowerShell 或直接双击 start.bat）
+.\start.ps1
 ```
 
 启动后访问 `http://127.0.0.1:3847`。如需使用独立 SDK 引擎，请在页面左下角 **设置 → 独立 SDK 引擎** 中填入 `GEMINI_API_KEY`（注：Gemini API Key 计费与 Antigravity 会员订阅相互独立）。
@@ -79,13 +94,16 @@ cd antigravity-project-hub
 
 ```text
 antigravity-project-hub/
-├── install-plugin.sh              # Antigravity 内置插件一键安装/更新脚本
-├── start.sh                       # 独立 Web UI 一键启动脚本
+├── install-plugin.sh              # macOS / Linux 插件一键安装/更新脚本
+├── install-plugin.ps1 / .bat      # Windows 插件一键安装/更新套件（PowerShell / 双击 BAT）
+├── start.sh                       # macOS / Linux 独立 Web UI 启动脚本
+├── start.ps1 / .bat               # Windows 独立 Web UI 启动脚本
 ├── plugin/                        # Antigravity MCP App 插件源码与配置
 │   ├── plugin.json                # 插件清单
 │   ├── mcp_config.json            # MCP 服务配置模板
 │   ├── requirements.txt           # 插件 Python 依赖 (mcp>=2.0.0)
-│   ├── bin/sync-connection.sh     # 本机连接凭据同步与 MCP 刷新脚本
+│   ├── bin/sync-connection.sh     # macOS / Linux 连接凭据同步与 MCP 刷新脚本
+│   ├── bin/sync-connection.ps1    # Windows PowerShell 连接凭据同步与 MCP 刷新脚本
 │   ├── server/mcp_server.py       # MCP Server (ConversationService 桥接与本地工具)
 │   ├── skills/projects/SKILL.md   # /projects 斜杠命令技能
 │   ├── ui/                        # MCP App React 前端源码

@@ -11,9 +11,20 @@ export const SDK_BASE_URL = `http://127.0.0.1:${SDK_PORT}`;
 let childProcess = null;
 
 function findPythonBinary() {
-  const venvPy = path.join(ROOT_DIR, '.venv', 'bin', 'python');
-  if (fs.existsSync(venvPy)) return venvPy;
-  return 'python3';
+  const candidates =
+    process.platform === 'win32'
+      ? [
+          path.join(ROOT_DIR, '.venv', 'Scripts', 'python.exe'),
+          path.join(ROOT_DIR, '.venv', 'bin', 'python'),
+        ]
+      : [
+          path.join(ROOT_DIR, '.venv', 'bin', 'python'),
+          path.join(ROOT_DIR, '.venv', 'Scripts', 'python.exe'),
+        ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  return process.platform === 'win32' ? 'python' : 'python3';
 }
 
 export async function isSdkRuntimeUp() {

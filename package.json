@@ -20,7 +20,9 @@
     "build": "vite build",
     "build:plugin": "vite build -c plugin/vite.mcp.config.ts",
     "install:plugin": "bash ./install-plugin.sh",
-    "start": "NODE_ENV=production node server/index.mjs"
+    "install:plugin:win": "powershell -NoProfile -ExecutionPolicy Bypass -File ./install-plugin.ps1",
+    "start": "NODE_ENV=production node server/index.mjs",
+    "start:win": "powershell -NoProfile -ExecutionPolicy Bypass -File ./start.ps1"
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "^2.2.0",

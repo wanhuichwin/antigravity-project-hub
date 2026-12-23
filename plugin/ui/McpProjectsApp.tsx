@@ -799,11 +799,14 @@ export default function McpProjectsApp() {
     }
   }
 
-  // Feature 6: Open pinned file via Antigravity toggle-aux-pane (with pbcopy fallback)
+  // Feature 6: Open pinned file via Antigravity toggle-aux-pane (with clipboard fallback)
   async function openFileInAuxPane(filePath: string) {
-    if (appRef.current && filePath.startsWith('/')) {
+    const isPosixAbs = filePath.startsWith('/');
+    const isWinAbs = /^[A-Za-z]:[\\/]/.test(filePath);
+    if (appRef.current && (isPosixAbs || isWinAbs)) {
       try {
-        const uri = `file://${encodeURI(filePath)}`;
+        const normalized = isWinAbs ? `/${filePath.replace(/\\/g, '/')}` : filePath;
+        const uri = `file://${encodeURI(normalized)}`;
         const result: any = await appRef.current.request(
           {
             method: 'com.google.antigravity/toggle-aux-pane',

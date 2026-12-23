@@ -217,7 +217,7 @@ export const ProjectWorkbenchPanel: React.FC<ProjectWorkbenchPanelProps> = ({
             ) : (
               <div className="space-y-1.5">
                 {pinnedFiles.map((fp) => {
-                  const base = fp.split('/').filter(Boolean).pop() || fp;
+                  const base = fp.split(/[\\/]/).filter(Boolean).pop() || fp;
                   return (
                     <div
                       key={fp}

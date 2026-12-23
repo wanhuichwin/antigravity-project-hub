@@ -15,6 +15,7 @@ import os
 import re
 import secrets
 import subprocess
+import sys
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -1525,6 +1526,32 @@ def app_copy_to_clipboard(text: str) -> mcp_types.CallToolResult:
     env = dict(os.environ)
     env["LANG"] = "en_US.UTF-8"
     env["LC_ALL"] = "en_US.UTF-8"
+
+    if sys.platform == "win32":
+        win_candidates: list[tuple[list[str], bytes]] = [
+            (
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    "[Console]::InputEncoding = [System.Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())",
+                ],
+                content.encode("utf-8"),
+            ),
+            (["clip.exe"], content.encode("utf-16le")),
+        ]
+        last_err = ""
+        for cmd, payload in win_candidates:
+            try:
+                proc = subprocess.run(cmd, input=payload, check=False)
+                if proc.returncode == 0:
+                    return ok_result("已写入系统剪贴板", {"copied": True})
+                last_err = f"{cmd[0]} exit {proc.returncode}"
+            except FileNotFoundError:
+                continue
+        raise RuntimeError(f"Windows 剪贴板写入失败 ({last_err or '未找到 powershell/clip.exe'})")
+
     candidates = [
         ["/usr/bin/pbcopy"],
         ["wl-copy"],
