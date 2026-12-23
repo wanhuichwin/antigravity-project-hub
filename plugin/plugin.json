@@ -1,7 +1,7 @@
 {
   "name": "project-hub",
   "displayName": "Project Hub · 项目会话管理",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Organize Antigravity conversations by projects and title keywords right inside the sidebar — with batch actions, full-text search, project notes/pinned files, artifacts preview, turn navigator, and bilingual EN/ZH UI (100% subscription quota). / 在 Antigravity 左侧栏按「项目」与「标题关键字」管理所有会话，支持中英双语切换、批量整理、全文检索、项目工作台与右侧对话导航。",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
