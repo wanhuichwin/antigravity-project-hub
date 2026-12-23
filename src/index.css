@@ -1,0 +1,195 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --ag-bg-canvas: #ffffff;
+  --ag-bg-sidebar: #f7f8fa;
+  --ag-bg-surface: #ffffff;
+  --ag-bg-subtle: #f1f3f7;
+  --ag-bg-hover: rgba(15, 23, 42, 0.045);
+  --ag-bg-active: #eef2ff;
+  --ag-border: #e6e8ee;
+  --ag-border-strong: #d5d9e2;
+  --ag-text-primary: #111827;
+  --ag-text-secondary: #4b5563;
+  --ag-text-muted: #8b95a5;
+  --ag-accent: #2563eb;
+  --ag-accent-hover: #1d4ed8;
+  --ag-shadow-composer: 0 4px 20px -2px rgba(15, 23, 42, 0.07), 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.dark {
+  --ag-bg-canvas: #0f1116;
+  --ag-bg-sidebar: #14171e;
+  --ag-bg-surface: #181b23;
+  --ag-bg-subtle: #1e222d;
+  --ag-bg-hover: rgba(255, 255, 255, 0.055);
+  --ag-bg-active: rgba(59, 130, 246, 0.16);
+  --ag-border: #232734;
+  --ag-border-strong: #32384a;
+  --ag-text-primary: #f3f4f6;
+  --ag-text-secondary: #a1a9b8;
+  --ag-text-muted: #6c7589;
+  --ag-accent: #3b82f6;
+  --ag-accent-hover: #60a5fa;
+  --ag-shadow-composer: 0 8px 28px -4px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: var(--ag-bg-canvas);
+  color: var(--ag-text-primary);
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+}
+
+/* Refined thin scrollbars matching Antigravity 2.0 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.32);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.55);
+}
+
+/* Markdown prose polish */
+.ag-prose {
+  color: var(--ag-text-primary);
+  line-height: 1.72;
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.ag-prose p {
+  margin-top: 0.65em;
+  margin-bottom: 0.65em;
+}
+
+.ag-prose p:first-child {
+  margin-top: 0;
+}
+
+.ag-prose p:last-child {
+  margin-bottom: 0;
+}
+
+.ag-prose h1,
+.ag-prose h2,
+.ag-prose h3,
+.ag-prose h4 {
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin-top: 1.25em;
+  margin-bottom: 0.5em;
+  color: var(--ag-text-primary);
+}
+
+.ag-prose h1 { font-size: 1.35rem; }
+.ag-prose h2 { font-size: 1.15rem; }
+.ag-prose h3 { font-size: 1.02rem; }
+
+.ag-prose ul,
+.ag-prose ol {
+  margin: 0.6em 0;
+  padding-left: 1.45em;
+}
+
+.ag-prose ul { list-style-type: disc; }
+.ag-prose ol { list-style-type: decimal; }
+.ag-prose li { margin: 0.25em 0; }
+
+.ag-prose code {
+  font-family: 'JetBrains Mono', 'SF Mono', Menlo, monospace;
+  font-size: 0.84em;
+  background: var(--ag-bg-subtle);
+  border: 1px solid var(--ag-border);
+  border-radius: 5px;
+  padding: 0.12em 0.38em;
+}
+
+.ag-prose pre {
+  margin: 0.85em 0;
+  padding: 0.9rem 1rem;
+  border-radius: 10px;
+  background: #14171f;
+  color: #e5e7eb;
+  overflow-x: auto;
+  border: 1px solid var(--ag-border);
+}
+
+.ag-prose pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font-size: 0.82rem;
+  line-height: 1.6;
+}
+
+.ag-prose blockquote {
+  border-left: 3px solid var(--ag-accent);
+  padding-left: 0.9rem;
+  margin: 0.8rem 0;
+  color: var(--ag-text-secondary);
+}
+
+.ag-prose table {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 0.85em 0;
+  font-size: 0.875rem;
+}
+
+.ag-prose th,
+.ag-prose td {
+  border: 1px solid var(--ag-border);
+  padding: 0.45rem 0.7rem;
+  text-align: left;
+}
+
+.ag-prose th {
+  background: var(--ag-bg-subtle);
+  font-weight: 600;
+}
+
+.ag-prose a {
+  color: var(--ag-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ag-prose hr {
+  border: none;
+  border-top: 1px solid var(--ag-border);
+  margin: 1rem 0;
+}
+
+/* Smooth drag-and-drop glow */
+.drop-zone-active {
+  box-shadow: inset 0 0 0 1.5px var(--ag-accent);
+  background: var(--ag-bg-active) !important;
+}
+
+select.appearance-none {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  background-image: none;
+}

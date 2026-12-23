@@ -1,0 +1,203 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --ag-bg-canvas: var(--color-background-primary, #ffffff);
+  --ag-bg-sidebar: var(--color-background-secondary, #f7f8fa);
+  --ag-bg-surface: var(--color-background-primary, #ffffff);
+  --ag-bg-subtle: var(--color-background-tertiary, #f1f3f7);
+  --ag-bg-hover: rgba(127, 127, 127, 0.08);
+  --ag-bg-active: rgba(37, 99, 235, 0.11);
+  --ag-border: var(--color-border-primary, #e5e7eb);
+  --ag-border-strong: var(--color-border-secondary, #d1d5db);
+  --ag-text-primary: var(--color-text-primary, #111827);
+  --ag-text-secondary: var(--color-text-secondary, #4b5563);
+  --ag-text-muted: var(--color-text-tertiary, #8b95a5);
+  --ag-accent: #2563eb;
+  --ag-font-ui: 14px;
+  --ag-font-prose: 15px;
+  --ag-font-meta: 12px;
+}
+
+.ag-size-sm {
+  --ag-font-ui: 13px;
+  --ag-font-prose: 13.5px;
+  --ag-font-meta: 11.5px;
+}
+.ag-size-md {
+  --ag-font-ui: 14px;
+  --ag-font-prose: 15px;
+  --ag-font-meta: 12px;
+}
+.ag-size-lg {
+  --ag-font-ui: 15.5px;
+  --ag-font-prose: 16.5px;
+  --ag-font-meta: 13px;
+}
+.ag-size-xl {
+  --ag-font-ui: 17px;
+  --ag-font-prose: 18px;
+  --ag-font-meta: 14px;
+}
+
+.ag-ui-text {
+  font-size: var(--ag-font-ui);
+}
+.ag-meta-text {
+  font-size: var(--ag-font-meta);
+}
+.ag-user-bubble {
+  font-size: var(--ag-font-prose);
+  line-height: 1.72;
+}
+
+html[data-theme='dark'],
+.dark {
+  --ag-bg-canvas: var(--color-background-primary, #111318);
+  --ag-bg-sidebar: var(--color-background-secondary, #161920);
+  --ag-bg-surface: var(--color-background-secondary, #1a1e27);
+  --ag-bg-subtle: var(--color-background-tertiary, #202531);
+  --ag-bg-hover: rgba(255, 255, 255, 0.06);
+  --ag-bg-active: rgba(59, 130, 246, 0.18);
+  --ag-border: var(--color-border-primary, #262b36);
+  --ag-border-strong: var(--color-border-secondary, #343b4c);
+  --ag-text-primary: var(--color-text-primary, #f3f4f6);
+  --ag-text-secondary: var(--color-text-secondary, #a1a9b8);
+  --ag-text-muted: var(--color-text-tertiary, #6c7589);
+  --ag-accent: #60a5fa;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: var(--ag-bg-canvas);
+  color: var(--ag-text-primary);
+  font-family: var(--font-sans, Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif);
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.32);
+  border-radius: 9999px;
+}
+
+.drop-zone-active {
+  box-shadow: inset 0 0 0 1.5px var(--ag-accent);
+  background: var(--ag-bg-active) !important;
+}
+
+/* Markdown prose polish for MCP App preview */
+.ag-prose {
+  color: var(--ag-text-primary);
+  line-height: 1.74;
+  font-size: var(--ag-font-prose);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.ag-prose p {
+  margin-top: 0.55em;
+  margin-bottom: 0.55em;
+}
+.ag-prose p:first-child { margin-top: 0; }
+.ag-prose p:last-child { margin-bottom: 0; }
+
+.ag-prose h1,
+.ag-prose h2,
+.ag-prose h3,
+.ag-prose h4 {
+  font-weight: 600;
+  margin-top: 1.1em;
+  margin-bottom: 0.45em;
+  color: var(--ag-text-primary);
+}
+.ag-prose h1 { font-size: 1.35em; }
+.ag-prose h2 { font-size: 1.2em; }
+.ag-prose h3 { font-size: 1.08em; }
+
+.ag-prose ul,
+.ag-prose ol {
+  margin: 0.5em 0;
+  padding-left: 1.4em;
+}
+.ag-prose ul { list-style-type: disc; }
+.ag-prose ol { list-style-type: decimal; }
+.ag-prose li { margin: 0.25em 0; }
+
+.ag-prose code {
+  font-family: 'JetBrains Mono', 'SF Mono', Menlo, monospace;
+  font-size: 0.88em;
+  background: var(--ag-bg-subtle);
+  border: 1px solid var(--ag-border);
+  border-radius: 5px;
+  padding: 0.1em 0.35em;
+}
+
+.ag-prose pre {
+  margin: 0.75em 0;
+  padding: 0.85rem 1rem;
+  border-radius: 10px;
+  background: #14171f;
+  color: #e5e7eb;
+  overflow-x: auto;
+  border: 1px solid var(--ag-border);
+}
+
+.ag-prose pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font-size: 0.86em;
+  line-height: 1.6;
+}
+
+.ag-prose blockquote {
+  border-left: 3px solid var(--ag-accent);
+  padding-left: 0.85rem;
+  margin: 0.7rem 0;
+  color: var(--ag-text-secondary);
+}
+
+.ag-prose table {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 0.75em 0;
+  font-size: 0.92em;
+}
+
+.ag-prose th,
+.ag-prose td {
+  border: 1px solid var(--ag-border);
+  padding: 0.4rem 0.65rem;
+  text-align: left;
+}
+
+.ag-prose th {
+  background: var(--ag-bg-subtle);
+  font-weight: 600;
+}
+
+.ag-prose a {
+  color: var(--ag-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ag-prose hr {
+  border: none;
+  border-top: 1px solid var(--ag-border);
+  margin: 0.9rem 0;
+}

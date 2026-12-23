@@ -1,0 +1,5 @@
+# Standalone Web UI + SDK Runtime dependencies
+google-antigravity>=0.1.20
+fastapi>=0.115.0
+uvicorn>=0.30.0
+mcp>=2.0.0
