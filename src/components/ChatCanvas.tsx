@@ -291,6 +291,56 @@ const ToolCallsBlock: React.FC<{
   );
 };
 
+const SAFE_WEB_PROTOCOLS = /^(https?|mailto|file|conversation):/i;
+
+function webUrlTransform(url: string): string {
+  const trimmed = (url || '').trim();
+  if (!trimmed) return '';
+  if (SAFE_WEB_PROTOCOLS.test(trimmed) || trimmed.startsWith('#') || trimmed.startsWith('/')) {
+    return trimmed;
+  }
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) return '';
+  return trimmed;
+}
+
+const webMarkdownComponents = {
+  a: ({ href, children, title }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => {
+    const rawHref = (href || '').trim();
+    if (/^https?:|^mailto:/i.test(rawHref)) {
+      return (
+        <a href={rawHref} target="_blank" rel="noopener noreferrer" title={title || rawHref}>
+          {children}
+        </a>
+      );
+    }
+    return (
+      <a
+        role="link"
+        tabIndex={0}
+        data-href={rawHref}
+        title={title || rawHref}
+        className="cursor-pointer"
+        onClick={(e) => {
+          e.preventDefault();
+          if (!rawHref) return;
+          let copyVal = rawHref;
+          if (/^file:\/\//i.test(rawHref)) {
+            copyVal = rawHref.split('#')[0].split('?')[0].replace(/^file:\/\//i, '');
+            try {
+              copyVal = decodeURIComponent(copyVal);
+            } catch {
+              // ignore
+            }
+          }
+          navigator.clipboard?.writeText(copyVal).catch(() => {});
+        }}
+      >
+        {children}
+      </a>
+    );
+  },
+};
+
 export const ChatCanvas: React.FC<ChatCanvasProps> = ({
   mode,
   projects,
@@ -1018,7 +1068,13 @@ export const ChatCanvas: React.FC<ChatCanvasProps> = ({
 
                     {msg.content && (
                       <div className="ag-prose">
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
+                        <ReactMarkdown
+                          remarkPlugins={[remarkGfm]}
+                          urlTransform={webUrlTransform}
+                          components={webMarkdownComponents}
+                        >
+                          {msg.content}
+                        </ReactMarkdown>
                       </div>
                     )}
                   </div>
@@ -1059,7 +1115,13 @@ export const ChatCanvas: React.FC<ChatCanvasProps> = ({
 
                 {streamingMessage.content && (
                   <div className="ag-prose">
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{streamingMessage.content}</ReactMarkdown>
+                    <ReactMarkdown
+                      remarkPlugins={[remarkGfm]}
+                      urlTransform={webUrlTransform}
+                      components={webMarkdownComponents}
+                    >
+                      {streamingMessage.content}
+                    </ReactMarkdown>
                   </div>
                 )}
 

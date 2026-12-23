@@ -10,7 +10,9 @@ Antigravity Built-in MCP App Server: Project Hub (项目会话管理)
 from __future__ import annotations
 
 import argparse
+import base64
 import json
+import mimetypes
 import os
 import re
 import secrets
@@ -732,6 +734,9 @@ def search_transcripts_fulltext(
     if not q:
         return []
     ql = q.lower()
+    # Normalize conversation://<id> or Markdown [title](conversation://<id>) so pasting a link finds the exact conversation
+    id_q = re.sub(r"^\[.*?\]\((conversation://[^)]+)\)$", r"\1", ql, flags=re.IGNORECASE)
+    id_q = re.sub(r"^conversation://", "", id_q, flags=re.IGNORECASE).strip()
     results: list[dict[str, Any]] = []
 
     for c in conversations:
@@ -743,6 +748,21 @@ def search_transcripts_fulltext(
         title = (ann.get("title") or st.get("summary") or cid[:8]).strip()
         snippets: list[dict[str, Any]] = []
         match_count = 0
+        exact_id_hit = False
+
+        if id_q and id_q in cid.lower():
+            idx = cid.lower().find(id_q)
+            exact_id_hit = True
+            match_count += 100 if cid.lower() == id_q else 20
+            snippets.append(
+                {
+                    "role": "id",
+                    "before": "conversation://" + cid[:idx],
+                    "match": cid[idx : idx + len(id_q)],
+                    "after": cid[idx + len(id_q) :],
+                    "timestamp": st.get("updateTime"),
+                }
+            )
 
         if ql in title.lower():
             idx = title.lower().find(ql)
@@ -781,7 +801,7 @@ def search_transcripts_fulltext(
                         }
                     )
                 pos = idx + max(1, len(ql))
-                if match_count >= 50:
+                if match_count >= 50 and not exact_id_hit:
                     break
 
         if match_count > 0:
@@ -1565,6 +1585,8 @@ def app_copy_to_clipboard(text: str) -> mcp_types.CallToolResult:
                 cmd,
                 input=content.encode("utf-8"),
                 env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
                 check=False,
             )
             if proc.returncode == 0:
@@ -1573,6 +1595,178 @@ def app_copy_to_clipboard(text: str) -> mcp_types.CallToolResult:
         except FileNotFoundError:
             continue
     raise RuntimeError(f"系统剪贴板写入失败 ({last_err or '未找到 pbcopy/wl-copy/xclip'})")
+
+
+@mcp.tool(name="app_read_local_file", meta=APP_ONLY_META)
+def app_read_local_file(path: str, max_bytes: int = 250000) -> mcp_types.CallToolResult:
+    raw = (path or "").strip()
+    if not raw:
+        raise ValueError("文件路径不能为空")
+    target = Path(raw).expanduser()
+    try:
+        resolved = target.resolve()
+    except OSError:
+        resolved = target
+
+    if not resolved.exists():
+        raise ValueError(f"文件或目录不存在: {resolved}")
+
+    try:
+        st = resolved.stat()
+    except OSError as exc:
+        raise ValueError(f"无法读取路径信息: {exc}") from exc
+
+    updated_at = datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+    parent_path = str(resolved.parent) if resolved.parent != resolved else ""
+
+    if resolved.is_dir():
+        entries: list[dict[str, Any]] = []
+        try:
+            raw_children = list(resolved.iterdir())
+        except OSError as exc:
+            raise ValueError(f"无法读取目录内容: {exc}") from exc
+
+        def sort_key(p: Path) -> tuple[int, int, str]:
+            try:
+                is_d = 0 if p.is_dir() else 1
+            except OSError:
+                is_d = 1
+            is_hidden = 1 if p.name.startswith(".") else 0
+            return (is_d, is_hidden, p.name.lower())
+
+        raw_children.sort(key=sort_key)
+        truncated = len(raw_children) > 300
+        for child in raw_children[:300]:
+            try:
+                cst = child.stat()
+                entries.append(
+                    {
+                        "name": child.name,
+                        "path": str(child),
+                        "isDir": child.is_dir(),
+                        "size": 0 if child.is_dir() else cst.st_size,
+                        "updatedAt": datetime.fromtimestamp(cst.st_mtime, tz=timezone.utc)
+                        .isoformat()
+                        .replace("+00:00", "Z"),
+                    }
+                )
+            except OSError:
+                continue
+        return ok_result(
+            f"已读取目录 {resolved.name or str(resolved)}",
+            {
+                "kind": "directory",
+                "name": resolved.name or str(resolved),
+                "path": str(resolved),
+                "parentPath": parent_path,
+                "updatedAt": updated_at,
+                "entries": entries,
+                "entriesTruncated": truncated,
+            },
+        )
+
+    ext = resolved.suffix.lower()
+    image_exts = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico", ".bmp"}
+    if ext in image_exts and st.st_size <= 5 * 1024 * 1024:
+        mime, _ = mimetypes.guess_type(str(resolved))
+        mime = mime or ("image/svg+xml" if ext == ".svg" else "application/octet-stream")
+        raw_bytes = resolved.read_bytes()
+        data_url = f"data:{mime};base64,{base64.b64encode(raw_bytes).decode('ascii')}"
+        return ok_result(
+            f"已读取图片 {resolved.name}",
+            {
+                "kind": "image",
+                "name": resolved.name,
+                "path": str(resolved),
+                "parentPath": parent_path,
+                "size": st.st_size,
+                "updatedAt": updated_at,
+                "extension": ext,
+                "mimeType": mime,
+                "dataUrl": data_url,
+            },
+        )
+
+    limit = max(1024, min(int(max_bytes or 250000), 500000))
+    try:
+        with resolved.open("rb") as f:
+            chunk = f.read(limit + 1)
+    except OSError as exc:
+        raise ValueError(f"无法读取文件内容: {exc}") from exc
+
+    is_truncated = len(chunk) > limit
+    if is_truncated:
+        chunk = chunk[:limit]
+
+    # Heuristic binary detection (NUL byte in first 8KB)
+    if b"\x00" in chunk[:8192]:
+        return ok_result(
+            f"检测到二进制文件 {resolved.name}",
+            {
+                "kind": "binary",
+                "name": resolved.name,
+                "path": str(resolved),
+                "parentPath": parent_path,
+                "size": st.st_size,
+                "updatedAt": updated_at,
+                "extension": ext,
+            },
+        )
+
+    content = chunk.decode("utf-8", errors="replace")
+    return ok_result(
+        f"已读取文件 {resolved.name}",
+        {
+            "kind": "text",
+            "name": resolved.name,
+            "path": str(resolved),
+            "parentPath": parent_path,
+            "size": st.st_size,
+            "updatedAt": updated_at,
+            "extension": ext,
+            "isMarkdown": ext in (".md", ".mdx", ".markdown"),
+            "content": content,
+            "lineCount": content.count("\n") + (1 if content else 0),
+            "truncated": is_truncated,
+        },
+    )
+
+
+@mcp.tool(name="app_open_local_file", meta=APP_ONLY_META)
+def app_open_local_file(path: str, reveal: bool = False) -> mcp_types.CallToolResult:
+    raw = (path or "").strip()
+    if not raw:
+        raise ValueError("文件路径不能为空")
+    target = Path(raw).expanduser()
+    try:
+        resolved = target.resolve()
+    except OSError:
+        resolved = target
+    if not resolved.exists():
+        raise ValueError(f"文件或目录不存在: {resolved}")
+
+    if sys.platform == "darwin":
+        cmd = ["/usr/bin/open", "-R", str(resolved)] if reveal else ["/usr/bin/open", str(resolved)]
+        proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=False)
+        if proc.returncode != 0:
+            err = proc.stderr.decode("utf-8", errors="ignore").strip()
+            raise RuntimeError(f"系统打开失败: {err or proc.returncode}")
+    elif sys.platform == "win32":
+        if reveal:
+            subprocess.Popen(
+                ["explorer", f"/select,{resolved}"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        else:
+            os.startfile(str(resolved))  # type: ignore[attr-defined]
+    else:
+        open_target = str(resolved.parent if reveal and resolved.is_file() else resolved)
+        proc = subprocess.run(["xdg-open", open_target], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=False)
+        if proc.returncode != 0:
+            raise RuntimeError(f"系统打开失败 (exit {proc.returncode})")
+
+    return ok_result(f"已使用系统应用打开 {resolved.name}", {"opened": True, "path": str(resolved)})
 
 
 @mcp.tool(name="app_set_preferences", meta=APP_ONLY_META)

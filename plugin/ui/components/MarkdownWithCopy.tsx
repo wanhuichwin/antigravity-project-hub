@@ -7,7 +7,31 @@ import type { Lang } from '../../../src/i18n';
 interface MarkdownWithCopyProps {
   content: string;
   onCopy: (text: string) => Promise<boolean>;
+  onOpenLink?: (href: string, label?: string) => void | Promise<void>;
   lang?: Lang;
+}
+
+const ALLOWED_LINK_PROTOCOLS = /^(https?|mailto|file|conversation|antigravity):/i;
+
+function safeMarkdownUrlTransform(url: string): string {
+  const trimmed = (url || '').trim();
+  if (!trimmed) return '';
+  if (
+    trimmed.startsWith('#') ||
+    trimmed.startsWith('/') ||
+    trimmed.startsWith('./') ||
+    trimmed.startsWith('../')
+  ) {
+    return trimmed;
+  }
+  if (ALLOWED_LINK_PROTOCOLS.test(trimmed)) {
+    return trimmed;
+  }
+  // Reject unsafe schemes such as javascript:, vbscript:, data:
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
+    return '';
+  }
+  return trimmed;
 }
 
 function extractText(node: React.ReactNode): string {
@@ -73,13 +97,68 @@ const CodePre: React.FC<{
   );
 };
 
-export const MarkdownWithCopy: React.FC<MarkdownWithCopyProps> = ({ content, onCopy, lang = 'zh' }) => {
+export const MarkdownWithCopy: React.FC<MarkdownWithCopyProps> = ({
+  content,
+  onCopy,
+  onOpenLink,
+  lang = 'zh',
+}) => {
   return (
     <div className="ag-prose">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
+        urlTransform={safeMarkdownUrlTransform}
         components={{
           pre: ({ children }) => <CodePre onCopy={onCopy} lang={lang}>{children}</CodePre>,
+          a: ({ href, children, title }) => {
+            const rawHref = (href || '').trim();
+            const isFile = /^file:\/\//i.test(rawHref);
+            const isConv = /^conversation:\/\//i.test(rawHref);
+            const tooltip =
+              title ||
+              (isFile
+                ? lang === 'en'
+                  ? `Open or copy file path: ${rawHref}`
+                  : `点击打开或复制文件路径：${rawHref}`
+                : isConv
+                  ? lang === 'en'
+                    ? `Switch to conversation: ${rawHref}`
+                    : `点击切换到对应会话：${rawHref}`
+                  : rawHref || undefined);
+
+            const triggerLink = (e: React.SyntheticEvent) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (!rawHref) return;
+              if (onOpenLink) {
+                void onOpenLink(rawHref, extractText(children));
+              } else {
+                void onCopy(rawHref);
+              }
+            };
+
+            return (
+              <a
+                role="link"
+                tabIndex={0}
+                data-href={rawHref}
+                title={tooltip}
+                onClick={triggerLink}
+                onAuxClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    triggerLink(e);
+                  }
+                }}
+                className="cursor-pointer break-all"
+              >
+                {children}
+              </a>
+            );
+          },
         }}
       >
         {content}

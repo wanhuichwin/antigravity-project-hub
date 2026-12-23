@@ -66,6 +66,7 @@ import { ModelPicker } from '../../src/components/ModelPicker';
 import { MarkdownWithCopy } from './components/MarkdownWithCopy';
 import { FulltextSearchView, type FulltextResultItem } from './components/FulltextSearchView';
 import { ProjectWorkbenchPanel } from './components/ProjectWorkbenchPanel';
+import { FileViewerModal, type LocalFilePayload, type LineRange } from './components/FileViewerModal';
 
 type FontSizeKey = 'sm' | 'md' | 'lg' | 'xl';
 
@@ -169,6 +170,7 @@ export default function McpProjectsApp() {
   const convTitle = (c: Conversation) => getConversationTitleLocalized(c, lang);
   const relTime = (iso?: string | null) => formatRelativeTimeLocalized(iso, lang);
   const catName = (cat: TitleCategory) => (lang === 'en' && cat.nameEn ? cat.nameEn : cat.name);
+  const isConvRunning = (c: Conversation) => c.state?.runState === 'RUN_STATE_RUNNING';
   const [includeArchived, setIncludeArchived] = useState(false);
 
   // Navigation & sidebar state
@@ -252,6 +254,13 @@ export default function McpProjectsApp() {
 
   // Smart group modal
   const [smartOpen, setSmartOpen] = useState(false);
+
+  // In-app file / directory viewer modal (enables viewing local files directly in global view)
+  const [fileViewerOpen, setFileViewerOpen] = useState(false);
+  const [fileViewerLoading, setFileViewerLoading] = useState(false);
+  const [fileViewerData, setFileViewerData] = useState<LocalFilePayload | null>(null);
+  const [fileViewerError, setFileViewerError] = useState<string | null>(null);
+  const [fileViewerLineRange, setFileViewerLineRange] = useState<LineRange | null>(null);
 
   function notify(msg: string) {
     setToast(msg);
@@ -375,6 +384,19 @@ export default function McpProjectsApp() {
       .catch(() => {
         // Standalone preview fallback
       });
+  }, []);
+
+  // Global guard: never allow any <a> click inside the MCP App iframe to navigate away to a blank page
+  useEffect(() => {
+    function guardAnchorNavigation(e: MouseEvent) {
+      const target = e.target as HTMLElement | null;
+      const anchor = target?.closest?.('a');
+      if (anchor) {
+        e.preventDefault();
+      }
+    }
+    document.addEventListener('click', guardAnchorNavigation, false);
+    return () => document.removeEventListener('click', guardAnchorNavigation, false);
   }, []);
 
   // Load conversation preview & artifacts when selected + live poll
@@ -515,6 +537,28 @@ export default function McpProjectsApp() {
     };
   }, [hasPendingNativeTitles, includeArchived]);
 
+  // Refresh workspace silently when panel regains focus so running indicators stay up-to-date
+  useEffect(() => {
+    let lastSync = 0;
+    function syncOnActive() {
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastSync < 3000) return;
+      lastSync = now;
+      callTool('app_get_workspace', { include_archived: includeArchived })
+        .then((ws) => {
+          if (ws) applyWorkspaceData(ws);
+        })
+        .catch(() => {});
+    }
+    window.addEventListener('focus', syncOnActive);
+    document.addEventListener('visibilitychange', syncOnActive);
+    return () => {
+      window.removeEventListener('focus', syncOnActive);
+      document.removeEventListener('visibilitychange', syncOnActive);
+    };
+  }, [includeArchived]);
+
   // Auto-scroll to bottom (latest message) ONLY after the selected conversation finishes loading
   useEffect(() => {
     if (selection.type !== 'conversation' || convTab !== 'messages') return;
@@ -609,6 +653,10 @@ export default function McpProjectsApp() {
   }, [previewMessages]);
 
   const query = search.trim().toLowerCase();
+  const normalizedIdQuery = query
+    .replace(/^\[.*?\]\((conversation:\/\/[^)]+)\)$/i, '$1')
+    .replace(/^conversation:\/\//i, '')
+    .trim();
 
   const { grouped, unassigned } = useMemo(() => {
     const filtered = workspace.conversations.filter((c) => {
@@ -618,7 +666,8 @@ export default function McpProjectsApp() {
       const tags = [...(c.annotations?.tags || []), ...(c.metadata?.tags || [])]
         .join(' ')
         .toLowerCase();
-      return t.includes(query) || s.includes(query) || tags.includes(query);
+      const idMatch = Boolean(normalizedIdQuery) && c.id.toLowerCase().includes(normalizedIdQuery);
+      return idMatch || t.includes(query) || s.includes(query) || tags.includes(query);
     });
 
     const sortFn = (a: Conversation, b: Conversation) => {
@@ -663,7 +712,9 @@ export default function McpProjectsApp() {
         const matchedIds = cat.conversationIds.filter((cid) => {
           const c = convMap.get(cid);
           if (!c) return false;
+          const idMatch = Boolean(normalizedIdQuery) && c.id.toLowerCase().includes(normalizedIdQuery);
           return (
+            idMatch ||
             convTitle(c).toLowerCase().includes(query) ||
             (c.state?.summary || '').toLowerCase().includes(query)
           );
@@ -799,8 +850,42 @@ export default function McpProjectsApp() {
     }
   }
 
-  // Feature 6: Open pinned file via Antigravity toggle-aux-pane (with clipboard fallback)
-  async function openFileInAuxPane(filePath: string) {
+  async function openLocalFileViewer(filePath: string, lineRange: LineRange | null = null) {
+    setFileViewerOpen(true);
+    setFileViewerLoading(true);
+    setFileViewerError(null);
+    setFileViewerLineRange(lineRange);
+    try {
+      const data = await callTool('app_read_local_file', { path: filePath });
+      if (data) {
+        setFileViewerData(data as LocalFilePayload);
+      } else {
+        setFileViewerData(null);
+        setFileViewerError(L('未能获取文件内容', 'Failed to load file content'));
+      }
+    } catch (err: any) {
+      setFileViewerData(null);
+      setFileViewerError(err?.message || L('读取文件失败', 'Failed to read file'));
+    } finally {
+      setFileViewerLoading(false);
+    }
+  }
+
+  async function openFileInSystem(filePath: string, reveal = false) {
+    try {
+      await callTool('app_open_local_file', { path: filePath, reveal });
+      notify(
+        reveal
+          ? L('已在文件管理器中显示', 'Revealed in file manager')
+          : L('已使用系统默认应用打开', 'Opened with default system app')
+      );
+    } catch (err: any) {
+      notify(L(`系统打开失败: ${err?.message || '未知错误'}`, `Failed to open: ${err?.message || 'Unknown error'}`));
+    }
+  }
+
+  // Feature 6: Open file via Antigravity side pane when available, or in-app File Viewer in global view
+  async function openFileInAuxPane(filePath: string, lineRange: LineRange | null = null) {
     const isPosixAbs = filePath.startsWith('/');
     const isWinAbs = /^[A-Za-z]:[\\/]/.test(filePath);
     if (appRef.current && (isPosixAbs || isWinAbs)) {
@@ -819,18 +904,107 @@ export default function McpProjectsApp() {
           return;
         }
       } catch {
-        // global view has no aux pane -> fall back to clipboard
+        // global view has no aux pane -> fall back to in-app File Viewer modal
       }
     }
-    const ok = await copyTextReliable(filePath);
-    notify(
-      ok
-        ? L(
-            '已复制文件路径（全局视图不支持侧栏直开，在对话右侧栏打开面板可直开文件）',
-            'Copied file path (open panel in side pane to open files directly)'
-          )
-        : L('无法打开文件', 'Unable to open file')
-    );
+    await openLocalFileViewer(filePath, lineRange);
+  }
+
+  function extractLocalPathFromFileUrl(rawUrl: string): string {
+    const withoutFragment = rawUrl.split('#')[0].split('?')[0];
+    let pathPart = withoutFragment.replace(/^file:\/\//i, '');
+    if (pathPart.toLowerCase().startsWith('localhost/')) {
+      pathPart = pathPart.slice('localhost'.length);
+    }
+    try {
+      pathPart = decodeURIComponent(pathPart);
+    } catch {
+      // keep raw path if malformed encoding
+    }
+    if (/^\/[A-Za-z]:\//.test(pathPart)) {
+      pathPart = pathPart.slice(1);
+    }
+    return pathPart;
+  }
+
+  function parseLineRangeFromUrl(rawUrl: string): LineRange | null {
+    const hashIdx = rawUrl.indexOf('#');
+    if (hashIdx < 0) return null;
+    const hash = rawUrl.slice(hashIdx + 1).trim();
+    const m = hash.match(/^L(\d+)(?:-L?(\d+))?$/i);
+    if (!m) return null;
+    const start = Math.max(1, parseInt(m[1], 10));
+    const end = m[2] ? Math.max(start, parseInt(m[2], 10)) : start;
+    return { start, end };
+  }
+
+  // Safely handle Markdown links inside conversations, artifacts & notes without navigating the iframe
+  async function handleMarkdownLinkClick(rawHref: string) {
+    const trimmed = (rawHref || '').trim();
+    if (!trimmed) return;
+
+    if (trimmed.startsWith('#')) {
+      const anchorId = trimmed.slice(1);
+      if (anchorId) {
+        document.getElementById(anchorId)?.scrollIntoView({ behavior: 'smooth' });
+      }
+      return;
+    }
+
+    if (/^file:\/\//i.test(trimmed)) {
+      const localPath = extractLocalPathFromFileUrl(trimmed);
+      const lineRange = parseLineRangeFromUrl(trimmed);
+      if (localPath) {
+        await openFileInAuxPane(localPath, lineRange);
+      }
+      return;
+    }
+
+    if (trimmed.startsWith('/') || /^[A-Za-z]:[\\/]/.test(trimmed)) {
+      const localPath = trimmed.split('#')[0].split('?')[0];
+      const lineRange = parseLineRangeFromUrl(trimmed);
+      await openFileInAuxPane(localPath, lineRange);
+      return;
+    }
+
+    if (/^conversation:\/\//i.test(trimmed)) {
+      const cid = trimmed.replace(/^conversation:\/\//i, '').split(/[?#]/)[0].trim();
+      if (cid && convById.has(cid)) {
+        setSelection({ type: 'conversation', conversationId: cid });
+        notify(L('已切换到对应会话', 'Switched to conversation'));
+        return;
+      }
+      const ok = await copyTextReliable(trimmed);
+      notify(
+        ok
+          ? L('已复制 conversation:// 会话链接到系统剪贴板', 'Copied conversation:// link')
+          : L('复制失败', 'Copy failed')
+      );
+      return;
+    }
+
+    if (/^(https?|mailto):/i.test(trimmed)) {
+      if (appRef.current) {
+        try {
+          const res: any = await appRef.current.openLink({ url: trimmed });
+          if (!res?.isError) return;
+        } catch {
+          // fall through to copy
+        }
+      }
+      const ok = await copyTextReliable(trimmed);
+      notify(
+        ok
+          ? L('已复制链接到系统剪贴板', 'Copied link to clipboard')
+          : L('无法打开该链接', 'Unable to open link')
+      );
+      return;
+    }
+
+    const ok = await copyTextReliable(trimmed);
+    if (ok) {
+      notify(L('已复制链接内容到系统剪贴板', 'Copied link to clipboard'));
+    }
   }
 
   // Feature 7: Open artifact file content
@@ -1139,7 +1313,12 @@ export default function McpProjectsApp() {
     if (ok) {
       setCopiedId(convId);
       setTimeout(() => setCopiedId(null), 1800);
-      notify(L('已复制 conversation:// 会话链接到系统剪贴板', 'Copied conversation:// link'));
+      notify(
+        L(
+          '已复制 conversation:// 链接（供对话引用或本面板搜索；原生左侧搜索请用「复制标题」）',
+          'Copied conversation:// link (for chat refs or Project Hub search; use Copy Title for native sidebar search)'
+        )
+      );
     } else {
       notify(L('复制失败', 'Copy failed'));
     }
@@ -1314,9 +1493,27 @@ export default function McpProjectsApp() {
     );
   }
 
+  function renderRunningPill(compact = false) {
+    return (
+      <span
+        className={`inline-flex items-center gap-1 rounded-full font-medium shrink-0 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 ${
+          compact ? 'px-1.5 py-0.5 text-[10px] leading-none' : 'px-2 py-0.5 text-[11px]'
+        }`}
+        title={L('该会话正在运行中', 'Conversation is currently running')}
+      >
+        <span className="relative flex h-2 w-2 shrink-0">
+          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+          <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+        </span>
+        {L('运行中', 'Running')}
+      </span>
+    );
+  }
+
   function renderSidebarConvRow(c: Conversation, nested: boolean) {
     const cActive = selection.type === 'conversation' && selection.conversationId === c.id;
     const isChecked = selectedIds.has(c.id);
+    const running = isConvRunning(c);
     return (
       <div
         key={c.id}
@@ -1349,6 +1546,11 @@ export default function McpProjectsApp() {
           ) : (
             <Square className="w-3.5 h-3.5 opacity-45 shrink-0" />
           )
+        ) : running ? (
+          <span className="relative flex h-2.5 w-2.5 shrink-0 items-center justify-center" title={L('运行中', 'Running')}>
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+          </span>
         ) : c.annotations?.archived ? (
           <Archive className="w-3 h-3 opacity-55 shrink-0" />
         ) : c.annotations?.pinned ? (
@@ -1358,7 +1560,12 @@ export default function McpProjectsApp() {
         ) : (
           <MessageSquare className="w-3 h-3 opacity-45 shrink-0" />
         )}
-        <span className="flex-1 truncate ag-ui-text">{convTitle(c)}</span>
+        <span className="flex-1 min-w-0 truncate ag-ui-text">{convTitle(c)}</span>
+        {running && (
+          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-medium shrink-0 leading-none">
+            {L('运行中', 'Live')}
+          </span>
+        )}
       </div>
     );
   }
@@ -1727,6 +1934,7 @@ export default function McpProjectsApp() {
                 <div className="space-y-1">
                   {workspace.projects.map((proj) => {
                     const items = grouped[proj.id] || [];
+                    const runningCount = items.filter(isConvRunning).length;
                     const expanded = query ? true : expandedProjects[proj.id] !== false;
                     const active = selection.type === 'project' && selection.projectId === proj.id;
                     const dropHere = dropTarget === proj.id;
@@ -1773,6 +1981,15 @@ export default function McpProjectsApp() {
                           </button>
                           <ProjectIcon icon={proj.icon} color={proj.color} size="xs" />
                           <span className="flex-1 min-w-0 truncate font-medium">{proj.name}</span>
+                          {runningCount > 0 && (
+                            <span
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 shrink-0 group-hover:hidden leading-none"
+                              title={L(`该项目有 ${runningCount} 个会话正在运行`, `${runningCount} running conversation(s)`)}
+                            >
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                              {runningCount}
+                            </span>
+                          )}
                           <span className="text-[11px] group-hover:hidden" style={{ color: 'var(--ag-text-muted)' }}>
                             {items.length}
                           </span>
@@ -2066,7 +2283,7 @@ export default function McpProjectsApp() {
                         onClick={() => openFileInAuxPane(selectedProject.workspacePath)}
                         className="mt-2 inline-flex items-center gap-1 text-[11px] font-mono px-2 py-0.5 rounded-md hover:opacity-80"
                         style={{ background: 'var(--ag-bg-subtle)' }}
-                        title={L('点击复制路径', 'Click to copy path')}
+                        title={L('点击浏览目录或查看文件', 'Click to browse folder or view file')}
                       >
                         <FolderOpen className="w-3 h-3 shrink-0" />
                         <span className="truncate">{selectedProject.workspacePath}</span>
@@ -2095,6 +2312,7 @@ export default function McpProjectsApp() {
                 updateProjectWorkbench(selectedProject.id, { pinned_files })
               }
               onCopy={copyTextReliable}
+              onOpenLink={handleMarkdownLinkClick}
               onOpenFileInAuxPane={openFileInAuxPane}
               lang={lang}
             />
@@ -2144,41 +2362,63 @@ export default function McpProjectsApp() {
 
             {/* Conversations inside Project */}
             <div className="space-y-2">
-              <div className="ag-meta-text font-semibold uppercase" style={{ color: 'var(--ag-text-muted)' }}>
-                {L('项目内会话', 'Project Conversations')} ({(grouped[selectedProject.id] || []).length})
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="ag-meta-text font-semibold uppercase" style={{ color: 'var(--ag-text-muted)' }}>
+                  {L('项目内会话', 'Project Conversations')} ({(grouped[selectedProject.id] || []).length})
+                </span>
+                {(() => {
+                  const runningInProj = (grouped[selectedProject.id] || []).filter(isConvRunning).length;
+                  return runningInProj > 0 ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                      {L(`${runningInProj} 个运行中`, `${runningInProj} running`)}
+                    </span>
+                  ) : null;
+                })()}
               </div>
-              {(grouped[selectedProject.id] || []).map((c) => (
-                <div
-                  key={c.id}
-                  onClick={() => setSelection({ type: 'conversation', conversationId: c.id })}
-                  className="p-3.5 rounded-xl border cursor-pointer hover:border-blue-500/40 transition flex items-start justify-between gap-3"
-                  style={{ background: 'var(--ag-bg-surface)', borderColor: 'var(--ag-border)' }}
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="font-medium ag-ui-text truncate">{convTitle(c)}</div>
-                    {c.state?.summary && (
-                      <p className="ag-meta-text mt-1 line-clamp-2" style={{ color: 'var(--ag-text-secondary)' }}>
-                        {c.state.summary}
-                      </p>
-                    )}
-                    <div className="mt-1.5 text-[11px] flex items-center gap-2" style={{ color: 'var(--ag-text-muted)' }}>
-                      <Clock className="w-3 h-3" />
-                      {relTime(c.state?.updateTime || c.metadata?.createTime)}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      copyTitle(c);
+              {(grouped[selectedProject.id] || []).map((c) => {
+                const running = isConvRunning(c);
+                return (
+                  <div
+                    key={c.id}
+                    onClick={() => setSelection({ type: 'conversation', conversationId: c.id })}
+                    className={`p-3.5 rounded-xl border cursor-pointer transition flex items-start justify-between gap-3 ${
+                      running ? 'hover:border-emerald-500/70' : 'hover:border-blue-500/40'
+                    }`}
+                    style={{
+                      background: 'var(--ag-bg-surface)',
+                      borderColor: running ? 'rgba(16, 185, 129, 0.45)' : 'var(--ag-border)',
                     }}
-                    className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10"
-                    title={L('复制会话标题', 'Copy conversation title')}
                   >
-                    {copiedTitleId === c.id ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                  </button>
-                </div>
-              ))}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-medium ag-ui-text truncate">{convTitle(c)}</span>
+                        {running && renderRunningPill()}
+                      </div>
+                      {c.state?.summary && (
+                        <p className="ag-meta-text mt-1 line-clamp-2" style={{ color: 'var(--ag-text-secondary)' }}>
+                          {c.state.summary}
+                        </p>
+                      )}
+                      <div className="mt-1.5 text-[11px] flex items-center gap-2" style={{ color: 'var(--ag-text-muted)' }}>
+                        <Clock className="w-3 h-3" />
+                        {relTime(c.state?.updateTime || c.metadata?.createTime)}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        copyTitle(c);
+                      }}
+                      className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10"
+                      title={L('复制会话标题', 'Copy conversation title')}
+                    >
+                      {copiedTitleId === c.id ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         ) : selection.type === 'conversation' && selectedConv ? (
@@ -2240,6 +2480,8 @@ export default function McpProjectsApp() {
                       <Pencil className="w-3 h-3 opacity-0 group-hover:opacity-60 shrink-0 transition" />
                     </button>
                   )}
+                  {(previewRunState === 'RUN_STATE_RUNNING' || isConvRunning(selectedConv)) &&
+                    renderRunningPill(true)}
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0 flex-wrap">
@@ -2483,7 +2725,7 @@ export default function McpProjectsApp() {
                       className="p-4 rounded-xl border"
                       style={{ background: 'var(--ag-bg-surface)', borderColor: 'var(--ag-border)' }}
                     >
-                      <MarkdownWithCopy content={openedArtifact.content} onCopy={copyTextReliable} lang={lang} />
+                      <MarkdownWithCopy content={openedArtifact.content} onCopy={copyTextReliable} onOpenLink={handleMarkdownLinkClick} lang={lang} />
                     </div>
                   </div>
                 ) : previewArtifacts.length === 0 ? (
@@ -2571,7 +2813,7 @@ export default function McpProjectsApp() {
                               {m.content}
                             </div>
                           ) : m.content ? (
-                            <MarkdownWithCopy content={m.content} onCopy={copyTextReliable} lang={lang} />
+                            <MarkdownWithCopy content={m.content} onCopy={copyTextReliable} onOpenLink={handleMarkdownLinkClick} lang={lang} />
                           ) : (
                             <div className="text-xs italic" style={{ color: 'var(--ag-text-muted)' }}>
                               {L('（仅工具执行步骤）', '(Tool execution only)')}
@@ -2723,6 +2965,10 @@ export default function McpProjectsApp() {
                   onClick={() => copyLink(selectedConv.id)}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs border hover:bg-black/5 dark:hover:bg-white/5"
                   style={{ background: 'var(--ag-bg-surface)', borderColor: 'var(--ag-border)' }}
+                  title={L(
+                    '复制 conversation:// 协议链接（供对话引用或本面板搜索；原生左侧搜索框请使用右侧「复制标题」）',
+                    'Copy conversation:// link (for chat refs or Project Hub search; use Copy Title for native sidebar search)'
+                  )}
                 >
                   {copiedId === selectedConv.id ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
                   {L('复制链接', 'Copy Link')}
@@ -2843,12 +3089,18 @@ export default function McpProjectsApp() {
                   <div
                     key={c.id}
                     onClick={() => setSelection({ type: 'conversation', conversationId: c.id })}
-                    className="p-3.5 rounded-xl border cursor-pointer hover:border-blue-500/40 transition flex items-start justify-between gap-3"
-                    style={{ background: 'var(--ag-bg-surface)', borderColor: 'var(--ag-border)' }}
+                    className={`p-3.5 rounded-xl border cursor-pointer transition flex items-start justify-between gap-3 ${
+                      isConvRunning(c) ? 'hover:border-emerald-500/70' : 'hover:border-blue-500/40'
+                    }`}
+                    style={{
+                      background: 'var(--ag-bg-surface)',
+                      borderColor: isConvRunning(c) ? 'rgba(16, 185, 129, 0.45)' : 'var(--ag-border)',
+                    }}
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-medium ag-ui-text truncate">{convTitle(c)}</span>
+                        {isConvRunning(c) && renderRunningPill()}
                         {proj && (
                           <span
                             className="text-[11px] px-2 py-0.5 rounded-full font-medium"
@@ -2932,35 +3184,45 @@ export default function McpProjectsApp() {
 
             {workspace.projects.length > 0 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {workspace.projects.map((p) => (
-                  <div
-                    key={p.id}
-                    onClick={() => setSelection({ type: 'project', projectId: p.id })}
-                    className="p-4 rounded-xl border cursor-pointer hover:border-blue-500/40 transition flex items-start gap-3"
-                    style={{ background: 'var(--ag-bg-surface)', borderColor: 'var(--ag-border)' }}
-                  >
-                    <ProjectIcon icon={p.icon} color={p.color} size="md" />
-                    <div className="min-w-0 flex-1">
-                      <div className="font-semibold text-sm truncate">{p.name}</div>
-                      <div className="ag-meta-text mt-0.5 line-clamp-1" style={{ color: 'var(--ag-text-muted)' }}>
-                        {p.description || L('点击查看项目会话、备忘录与常用文件', 'Click to open project conversations, notes & files')}
-                      </div>
-                      <div className="mt-2 flex items-center gap-2 flex-wrap">
-                        <span
-                          className="text-[11px] px-2 py-0.5 rounded-full font-medium"
-                          style={{ background: hexToRgba(p.color, 0.14), color: p.color }}
-                        >
-                          {L(`${(grouped[p.id] || []).length} 个会话`, `${(grouped[p.id] || []).length} chats`)}
-                        </span>
-                        {(p.pinnedFiles?.length || 0) > 0 && (
-                          <span className="text-[11px]" style={{ color: 'var(--ag-text-muted)' }}>
-                            📌 {L(`${p.pinnedFiles!.length} 个文件`, `${p.pinnedFiles!.length} files`)}
+                {workspace.projects.map((p) => {
+                  const pItems = grouped[p.id] || [];
+                  const pRunning = pItems.filter(isConvRunning).length;
+                  return (
+                    <div
+                      key={p.id}
+                      onClick={() => setSelection({ type: 'project', projectId: p.id })}
+                      className="p-4 rounded-xl border cursor-pointer hover:border-blue-500/40 transition flex items-start gap-3"
+                      style={{ background: 'var(--ag-bg-surface)', borderColor: 'var(--ag-border)' }}
+                    >
+                      <ProjectIcon icon={p.icon} color={p.color} size="md" />
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold text-sm truncate">{p.name}</div>
+                        <div className="ag-meta-text mt-0.5 line-clamp-1" style={{ color: 'var(--ag-text-muted)' }}>
+                          {p.description || L('点击查看项目会话、备忘录与常用文件', 'Click to open project conversations, notes & files')}
+                        </div>
+                        <div className="mt-2 flex items-center gap-2 flex-wrap">
+                          <span
+                            className="text-[11px] px-2 py-0.5 rounded-full font-medium"
+                            style={{ background: hexToRgba(p.color, 0.14), color: p.color }}
+                          >
+                            {L(`${pItems.length} 个会话`, `${pItems.length} chats`)}
                           </span>
-                        )}
+                          {pRunning > 0 && (
+                            <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full font-medium bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                              {L(`${pRunning} 运行中`, `${pRunning} running`)}
+                            </span>
+                          )}
+                          {(p.pinnedFiles?.length || 0) > 0 && (
+                            <span className="text-[11px]" style={{ color: 'var(--ag-text-muted)' }}>
+                              📌 {L(`${p.pinnedFiles!.length} 个文件`, `${p.pinnedFiles!.length} files`)}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             ) : (
               <div
@@ -3298,6 +3560,21 @@ export default function McpProjectsApp() {
           </form>
         </div>
       )}
+
+      <FileViewerModal
+        open={fileViewerOpen}
+        loading={fileViewerLoading}
+        fileData={fileViewerData}
+        error={fileViewerError}
+        lineRange={fileViewerLineRange}
+        fontSize={fontSize}
+        lang={lang}
+        onClose={() => setFileViewerOpen(false)}
+        onNavigatePath={(p, range) => void openLocalFileViewer(p, range ?? null)}
+        onCopy={copyTextReliable}
+        onOpenInSystem={openFileInSystem}
+        onOpenLink={handleMarkdownLinkClick}
+      />
 
       {toast && (
         <div className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-xl text-xs font-medium text-white bg-slate-900/90 dark:bg-slate-100 dark:text-slate-900 shadow-lg">

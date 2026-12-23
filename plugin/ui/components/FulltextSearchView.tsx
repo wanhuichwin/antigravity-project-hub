@@ -160,7 +160,7 @@ export const FulltextSearchView: React.FC<FulltextSearchViewProps> = ({
                       }}
                     >
                       <span className="font-semibold mr-1.5 opacity-75">
-                        [{sn.role === 'title' ? L('标题', 'Title') : sn.role === 'user' ? L('你', 'You') : 'AI'}]
+                        [{sn.role === 'id' ? L('会话ID', 'ID') : sn.role === 'title' ? L('标题', 'Title') : sn.role === 'user' ? L('你', 'You') : 'AI'}]
                       </span>
                       <span>{sn.before}</span>
                       <mark className="px-0.5 rounded bg-amber-300/60 dark:bg-amber-500/40 text-inherit font-semibold">

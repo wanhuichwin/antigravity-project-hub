@@ -20,6 +20,7 @@ interface ProjectWorkbenchPanelProps {
   onSaveNotes: (notes: string) => Promise<void>;
   onSavePinnedFiles: (files: string[]) => Promise<void>;
   onCopy: (text: string) => Promise<boolean>;
+  onOpenLink?: (href: string, label?: string) => void | Promise<void>;
   onOpenFileInAuxPane: (filePath: string) => Promise<void>;
   lang: Lang;
 }
@@ -31,6 +32,7 @@ export const ProjectWorkbenchPanel: React.FC<ProjectWorkbenchPanelProps> = ({
   onSaveNotes,
   onSavePinnedFiles,
   onCopy,
+  onOpenLink,
   onOpenFileInAuxPane,
   lang,
 }) => {
@@ -171,7 +173,7 @@ export const ProjectWorkbenchPanel: React.FC<ProjectWorkbenchPanelProps> = ({
               style={{ background: 'var(--ag-bg-canvas)', borderColor: 'var(--ag-border)' }}
             />
           ) : notes ? (
-            <MarkdownWithCopy content={notes} onCopy={onCopy} lang={lang} />
+            <MarkdownWithCopy content={notes} onCopy={onCopy} onOpenLink={onOpenLink} lang={lang} />
           ) : (
             <div
               onClick={() => setEditingNotes(true)}
@@ -252,8 +254,8 @@ export const ProjectWorkbenchPanel: React.FC<ProjectWorkbenchPanelProps> = ({
                           onClick={() => onOpenFileInAuxPane(fp)}
                           className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-blue-600 dark:text-blue-400"
                           title={L(
-                            '尝试在 Antigravity 侧栏打开文件（不支持时自动复制路径）',
-                            'Open in Antigravity side pane (copies path if unavailable)'
+                            '查看文件内容（对话侧栏直开或全局视图内嵌预览）',
+                            'View file content (side pane or in-app preview)'
                           )}
                         >
                           <ExternalLink className="w-3.5 h-3.5" />

@@ -312,7 +312,55 @@ export const AuxPane: React.FC<AuxPaneProps> = ({
                     borderColor: 'var(--ag-border)',
                   }}
                 >
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{previewArtifact.content}</ReactMarkdown>
+                  <ReactMarkdown
+                    remarkPlugins={[remarkGfm]}
+                    urlTransform={(url) => {
+                      const t = (url || '').trim();
+                      if (/^(https?|mailto|file|conversation):/i.test(t) || t.startsWith('#') || t.startsWith('/')) {
+                        return t;
+                      }
+                      return /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(t) ? '' : t;
+                    }}
+                    components={{
+                      a: ({ href, children, title }) => {
+                        const rawHref = (href || '').trim();
+                        if (/^https?:|^mailto:/i.test(rawHref)) {
+                          return (
+                            <a href={rawHref} target="_blank" rel="noopener noreferrer" title={title || rawHref}>
+                              {children}
+                            </a>
+                          );
+                        }
+                        return (
+                          <a
+                            role="link"
+                            tabIndex={0}
+                            data-href={rawHref}
+                            title={title || rawHref}
+                            className="cursor-pointer"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              if (!rawHref) return;
+                              let copyVal = rawHref;
+                              if (/^file:\/\//i.test(rawHref)) {
+                                copyVal = rawHref.split('#')[0].split('?')[0].replace(/^file:\/\//i, '');
+                                try {
+                                  copyVal = decodeURIComponent(copyVal);
+                                } catch {
+                                  // ignore
+                                }
+                              }
+                              navigator.clipboard?.writeText(copyVal).catch(() => {});
+                            }}
+                          >
+                            {children}
+                          </a>
+                        );
+                      },
+                    }}
+                  >
+                    {previewArtifact.content}
+                  </ReactMarkdown>
                 </div>
               </div>
             ) : artifacts.length === 0 ? (
